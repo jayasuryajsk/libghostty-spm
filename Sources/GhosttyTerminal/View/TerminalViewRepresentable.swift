@@ -24,6 +24,10 @@ struct TerminalViewRepresentable {
             view.delegate = context
         }
 
+        #if canImport(AppKit) && !canImport(UIKit)
+            view.interactionDelegate = context.interactionDelegate
+        #endif
+
         if let currentController = view.controller, currentController === controller {
             // Keep the current surface.
         } else {

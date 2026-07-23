@@ -20,6 +20,16 @@
         var pendingSelectionMenuPoint: CGPoint?
         var onFocusChange: ((Bool) -> Void)?
 
+        /// Host hook for discrete clicks (see TerminalInteractionDelegate).
+        open weak var interactionDelegate: (any TerminalInteractionDelegate)?
+
+        /// Claim-with-cancel state: set when `interactionDelegate` consumed a
+        /// mouseDown; the core press is withheld until we know it's a click.
+        /// If the mouse drags past threshold, the claim is cancelled and the
+        /// press replayed so selection works normally.
+        var claimedClickPending = false
+        var claimReplayedToCore = false
+
         open weak var delegate: (any TerminalSurfaceViewDelegate)? {
             get { core.delegate }
             set { core.delegate = newValue }
@@ -96,6 +106,34 @@
             core.onPostRender = { [weak self] in
                 self?.enforceMetalLayerScale()
             }
+        }
+
+        /// Current cell size in view points (width, height), or `.zero`
+        /// before the first render. Derived from the core's reported cell
+        /// pixel size divided by the backing scale.
+        open var cellSize: CGSize {
+            guard let metrics = surface?.size(),
+                  metrics.cellWidthPixels > 0, metrics.cellHeightPixels > 0 else {
+                return .zero
+            }
+            let scale = window?.backingScaleFactor
+                ?? NSScreen.main?.backingScaleFactor ?? 2.0
+            return CGSize(
+                width: CGFloat(metrics.cellWidthPixels) / scale,
+                height: CGFloat(metrics.cellHeightPixels) / scale
+            )
+        }
+
+        /// Map a top-left-origin view point (as returned by `mousePoint`) to
+        /// a grid cell, or nil if geometry isn't ready or the point is above/
+        /// left of the grid.
+        func cellHit(atViewX x: CGFloat, y: CGFloat) -> TerminalCellHit? {
+            let size = cellSize
+            guard size.width > 0, size.height > 0 else { return nil }
+            let col = Int(x / size.width)
+            let row = Int(y / size.height)
+            guard col >= 0, row >= 0 else { return nil }
+            return TerminalCellHit(row: row, col: col, pixel: CGPoint(x: x, y: y))
         }
 
         open func selectionMenuPoint(at point: CGPoint) -> CGPoint? {

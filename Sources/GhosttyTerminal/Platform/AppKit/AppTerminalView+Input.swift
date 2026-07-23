@@ -134,6 +134,20 @@
             let mods = TerminalInputModifiers(from: event.modifierFlags)
             pointerSelectionStartPoint = CGPoint(x: x, y: y)
             pendingSelectionMenuPoint = nil
+            claimedClickPending = false
+            claimReplayedToCore = false
+
+            // Offer a discrete single left-click to the host. If consumed,
+            // withhold the core press (claim-with-cancel): a following drag
+            // cancels the claim and replays the press for normal selection.
+            if event.clickCount == 1,
+               let interactionDelegate,
+               let hit = cellHit(atViewX: x, y: y),
+               interactionDelegate.terminalView(self, didClick: hit, event: event) {
+                claimedClickPending = true
+                return
+            }
+
             surface?.sendMousePos(x: x, y: y, mods: mods.ghosttyMods)
             surface?.sendMouseButton(
                 state: GHOSTTY_MOUSE_PRESS,
@@ -145,6 +159,15 @@
         override open func mouseUp(with event: NSEvent) {
             let (x, y) = mousePoint(from: event)
             let mods = TerminalInputModifiers(from: event.modifierFlags)
+
+            // Clean claimed click (never dragged): the host handled it, the
+            // core never got the press — send nothing, just reset.
+            if claimedClickPending, !claimReplayedToCore {
+                claimedClickPending = false
+                pointerSelectionStartPoint = nil
+                return
+            }
+
             surface?.sendMousePos(x: x, y: y, mods: mods.ghosttyMods)
             surface?.sendMouseButton(
                 state: GHOSTTY_MOUSE_RELEASE,
@@ -152,6 +175,7 @@
                 mods: mods.ghosttyMods
             )
             finishPointerSelection(at: CGPoint(x: x, y: y))
+            claimReplayedToCore = false
         }
 
         override open func rightMouseDown(with event: NSEvent) {
@@ -225,6 +249,26 @@
 
         override open func mouseDragged(with event: NSEvent) {
             let (x, y) = mousePoint(from: event)
+
+            // A claimed click that starts moving becomes a selection: cancel
+            // the claim once past the drag threshold and replay the withheld
+            // press to the core so selection is pixel-identical to normal.
+            if claimedClickPending, !claimReplayedToCore {
+                guard let start = pointerSelectionStartPoint,
+                      hypot(x - start.x, y - start.y) > 3 else {
+                    return // still a potential click — keep withholding
+                }
+                let mods = TerminalInputModifiers(from: event.modifierFlags)
+                surface?.sendMousePos(x: start.x, y: start.y, mods: mods.ghosttyMods)
+                surface?.sendMouseButton(
+                    state: GHOSTTY_MOUSE_PRESS,
+                    button: GHOSTTY_MOUSE_LEFT,
+                    mods: mods.ghosttyMods
+                )
+                claimReplayedToCore = true
+                claimedClickPending = false
+            }
+
             updatePointerSelectionRect(to: CGPoint(x: x, y: y))
             mouseMoved(with: event)
         }

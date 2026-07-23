@@ -32,6 +32,12 @@ public final class TerminalViewState: ObservableObject {
 
     public internal(set) weak var surface: TerminalSurface?
 
+    #if canImport(AppKit) && !canImport(UIKit)
+        /// Host hook for discrete clicks on this surface, forwarded to the
+        /// underlying AppTerminalView (see TerminalInteractionDelegate).
+        public weak var interactionDelegate: (any TerminalInteractionDelegate)?
+    #endif
+
     @Published public var configuration: TerminalSurfaceOptions = .init()
     public var onClose: ((Bool) -> Void)?
     @Published public internal(set) var controller: TerminalController
